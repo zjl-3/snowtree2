@@ -176,7 +176,7 @@
       const w = this.w, h = this.h;
       if (w <= 760) {
         const top = Math.max(48, h * 0.062);
-        const reserve = h < 700 ? 236 : 260;
+        const reserve = h < 700 ? 282 : 318;
         const bottom = h - reserve;
         const availH = Math.max(210, bottom - top);
         const targetW = Math.min(w * 0.88, availH * 0.90, 430);

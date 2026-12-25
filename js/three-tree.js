@@ -65,6 +65,7 @@
       this.lastInteraction = 0;
       this.pointers = new Map(); this.dragPointer = null; this.pinchDistance = 0;
       this.focusBoost = 0;
+      this.recording = false; this.recordingState = null; this.recordingLayout = null; this.recordWish = 0;
       this._frame = this._frame.bind(this);
       this._bindControls();
       window.addEventListener('resize', () => this.resize());
@@ -176,6 +177,7 @@
     }
 
     resize() {
+      if (this.recording) return;
       const w = Math.max(320, window.innerWidth || document.documentElement.clientWidth || 390);
       const h = Math.max(480, window.innerHeight || document.documentElement.clientHeight || 780);
       this.width = w; this.height = h;
@@ -862,9 +864,10 @@
       if (top) {
         const e = easeOutBack(topP), pulse = 1 + Math.sin(time * 2.2) * 0.035;
         top.group.position.copy(top.basePos); top.group.position.y += Math.sin(time * 1.15) * 0.035 * topP;
-        top.group.scale.setScalar(Math.max(0.001, e * pulse)); top.spin.rotation.y = time * 0.36 + Math.sin(time * 0.52) * 0.16;
-        top.halo.material.opacity = (0.50 + 0.16 * Math.sin(time * 1.8)) * topP;
-        top.point.intensity = 28 * topP * (0.84 + 0.16 * Math.sin(time * 1.8));
+        const wishBoost = this.recording ? 1 + this.recordWish * 0.26 : 1;
+        top.group.scale.setScalar(Math.max(0.001, e * pulse * wishBoost)); top.spin.rotation.y = time * 0.36 + Math.sin(time * 0.52) * 0.16;
+        top.halo.material.opacity = Math.min(1, (0.50 + 0.16 * Math.sin(time * 1.8) + (this.recording ? this.recordWish * 0.30 : 0)) * topP);
+        top.point.intensity = 28 * topP * (0.84 + 0.16 * Math.sin(time * 1.8)) * (this.recording ? 1 + this.recordWish * 1.3 : 1);
       }
 
       if (refs.ground) {
@@ -947,6 +950,64 @@
       }
     }
 
+    beginRecording(width, height, layout) {
+      if (!this.renderer || !this.visible) throw new Error('3D tree is not ready');
+      this.finishGrowth();
+      this.recordingState = {
+        width: this.width, height: this.height, dpr: this.dpr, layoutFn: this.layoutFn,
+        yaw: this.yaw, targetYaw: this.targetYaw, pitch: this.pitch, targetPitch: this.targetPitch,
+        zoom: this.zoom, targetZoom: this.targetZoom, interactive: this.interactive, elapsed: this.elapsed,
+        canvasOpacity: this.canvas.style.opacity, canvasPointer: this.canvas.style.pointerEvents
+      };
+      this.recording = true; this.recordingLayout = { x: layout.x, y: layout.y, w: layout.w, h: layout.h };
+      this.dpr = 1; this.width = width; this.height = height;
+      this.renderer.setPixelRatio(1); this.renderer.setSize(width, height, false);
+      this.interactive = false; this.canvas.style.pointerEvents = 'none'; this.canvas.classList.remove('is-interactive', 'is-dragging');
+      return this.canvas;
+    }
+
+    renderRecordingFrame(elapsed, time, options) {
+      if (!this.recording || !this.renderer) return;
+      options = options || {};
+      if (options.loop) {
+        const duration = options.duration || 4.5;
+        const progress = clamp(elapsed / duration, 0, 1), angle = progress * TAU;
+        this.elapsed = time; this.mode = 'final';
+        this.yaw = -0.50 + Math.sin(angle) * 0.22 + Math.sin(angle * 2) * 0.025;
+        this.pitch = 0.052 + Math.sin(angle * 2) * 0.018;
+        this.zoom = 1 + Math.sin(angle * 2) * 0.014;
+        this.recordWish = Math.exp(-Math.pow((elapsed - duration * 0.52) / (duration * 0.105), 2));
+        this._applyGrowth(1, time, false);
+        this._render(time, true, this.recordingLayout);
+        return;
+      }
+      const yawStart = options.yawStart == null ? -0.60 : options.yawStart;
+      const yawSpeed = options.yawSpeed == null ? 0.132 : options.yawSpeed;
+      this.elapsed = time; this.mode = 'final'; this.yaw = yawStart + elapsed * yawSpeed + Math.sin(elapsed * 0.55) * 0.055;
+      this.pitch = 0.052 + Math.sin(elapsed * 0.72) * 0.018;
+      this.zoom = 1 + Math.sin(elapsed * 0.82) * 0.014;
+      this.recordWish = Math.exp(-Math.pow((elapsed - 3.05) / 0.44, 2));
+      this._applyGrowth(1, time, false);
+      this._render(time, true, this.recordingLayout);
+    }
+
+    endRecording() {
+      if (!this.recording) return;
+      const st = this.recordingState;
+      this.recording = false; this.recordingLayout = null; this.recordingState = null; this.recordWish = 0;
+      if (st) {
+        this.width = st.width; this.height = st.height; this.dpr = st.dpr; this.layoutFn = st.layoutFn;
+        this.renderer.setPixelRatio(st.dpr); this.renderer.setSize(st.width, st.height, false);
+        this.yaw = st.yaw; this.targetYaw = st.targetYaw; this.pitch = st.pitch; this.targetPitch = st.targetPitch;
+        this.zoom = st.zoom; this.targetZoom = st.targetZoom; this.elapsed = st.elapsed; this.mode = 'final';
+        this.canvas.style.opacity = st.canvasOpacity || '1';
+        this.setInteractive(st.interactive);
+        if (this.refs && this.refs.lightPoints) { this.refs.lightPoints.material.uniforms.uPixelRatio.value = this.dpr; this.refs.dustPoints.material.uniforms.uPixelRatio.value = this.dpr; }
+        this._applyGrowth(1, this.elapsed, true);
+        this._render(this.elapsed, true);
+      }
+    }
+
     _bindControls() {
       const c = this.canvas;
       c.addEventListener('pointerdown', e => {
@@ -993,6 +1054,7 @@
     _frame(now) {
       const dt = Math.min(0.05, Math.max(0.001, (now - this.lastNow) / 1000));
       this.lastNow = now; this.elapsed += dt;
+      if (this.recording) { requestAnimationFrame(this._frame); return; }
       if (this.visible && this.renderer && this.scene) {
         const gBefore = this.growing ? clamp(this.growthTime / this.growthDuration, 0, 1) : 1;
         if (this.growing) {

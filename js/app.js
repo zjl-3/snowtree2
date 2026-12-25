@@ -7,6 +7,7 @@
   const SceneLib = window.SnowScene;
   const Music = window.SnowMusic;
   const ThreeTree = window.SnowThreeTree;
+  const Motion = window.SnowMotionCard;
 
   const STAGE_COLORS = ['#8fe7ff', '#ffd99b', '#8de8ff', '#ffb6cb', '#ffe283'];
   const STAGE_ICONS = {
@@ -24,7 +25,7 @@
     questionCard: $('question-card'), stageGlyph: $('stage-glyph'), stageLabel: $('stage-label'), questionTitle: $('question-title'), questionHint: $('question-hint'),
     playfield: $('playfield'), optionsLayer: $('options-layer'),
     finale: $('finale'), resultCard: document.querySelector('.result-card'), treeSerial: $('tree-serial'), treeVibe: $('tree-vibe'), treeTitle: $('tree-title'), treeBlessing: $('tree-blessing'), choiceTrail: $('choice-trail'),
-    downloadBtn: $('download-btn'), shareBtn: $('share-btn'), restartBtn: $('restart-btn'),
+    downloadBtn: $('download-btn'), motionBtn: $('motion-btn'), shareBtn: $('share-btn'), restartBtn: $('restart-btn'),
     musicBtn: $('music-toggle'), toast: $('toast'), srStatus: $('sr-status')
   };
 
@@ -558,6 +559,10 @@
     els.downloadBtn.querySelector('span').textContent = '保存分享图';
     els.shareBtn.hidden = false;
     els.shareBtn.querySelector('span').textContent = typeof navigator.share === 'function' ? '分享给朋友' : '分享作品';
+    const motionAvailable = !!(state.use3D && Motion && Motion.supported());
+    els.motionBtn.hidden = !motionAvailable;
+    els.motionBtn.disabled = !motionAvailable;
+    els.motionBtn.querySelector('span').textContent = '保存动态贺卡';
     const hint = els.resultCard.querySelector('.wish-hint');
     if (hint) hint.innerHTML = state.use3D
       ? '<span aria-hidden="true"></span>拖动旋转 · 双指缩放 · 轻触树身许愿'
@@ -658,6 +663,10 @@
     return `雪落成树_${profile.title.replace(/[\\/:*?"<>|「」]/g, '')}_${profile.serial}.png`;
   }
 
+  function motionFileName(profile, extension) {
+    return `雪落成树_${profile.title.replace(/[\\/:*?"<>|「」]/g, '')}_${profile.serial}_动态贺卡.${extension}`;
+  }
+
   function getArtwork() {
     if (!state.profile) return Promise.reject(new Error('No tree profile'));
     if (!state.artworkPromise) {
@@ -712,6 +721,34 @@
     }
   }
 
+  async function downloadMotionCard() {
+    if (state.exportBusy || !state.profile || !Motion) return;
+    if (!Motion.supported() || !state.use3D) {
+      showToast('当前浏览器暂不支持动态贺卡，可以保存静态分享图', 3200);
+      return;
+    }
+    state.exportBusy = true;
+    const label = els.motionBtn.querySelector('span');
+    const all = [els.downloadBtn, els.motionBtn, els.shareBtn, els.restartBtn];
+    all.forEach(btn => { btn.disabled = true; });
+    label.textContent = '正在录制…';
+    try {
+      const result = await Motion.record(state.profile);
+      triggerBlobDownload(result.blob, null, motionFileName(state.profile, result.extension));
+      const sizeMb = (result.size / 1048576).toFixed(1);
+      showToast(`动态贺卡已保存（${result.extension.toUpperCase()} · ${sizeMb} MB）`, 3600);
+      announce('动态贺卡已保存。');
+    } catch (error) {
+      if (error && error.name === 'AbortError') showToast('已取消动态贺卡', 1800);
+      else { console.warn('Motion card export failed', error); showToast(error && error.code === 'UNSUPPORTED' ? '当前浏览器暂不支持动态贺卡' : '动态贺卡生成失败，请重试或保存静态分享图', 3400); }
+    } finally {
+      state.exportBusy = false;
+      all.forEach(btn => { btn.disabled = false; });
+      els.motionBtn.hidden = !(state.use3D && Motion && Motion.supported());
+      label.textContent = '保存动态贺卡';
+    }
+  }
+
   async function shareArtwork() {
     if (state.exportBusy || !state.profile) return;
     state.exportBusy = true;
@@ -755,6 +792,7 @@
   // Events
   els.startBtn.addEventListener('click', () => enterJourney(false));
   els.downloadBtn.addEventListener('click', downloadArtwork);
+  els.motionBtn.addEventListener('click', downloadMotionCard);
   els.shareBtn.addEventListener('click', shareArtwork);
   els.restartBtn.addEventListener('click', restartJourney);
   window.addEventListener('pointermove', e => {
@@ -783,6 +821,11 @@
     if ((e.key === 'm' || e.key === 'M') && !e.ctrlKey && !e.metaKey && !e.altKey && Music && Music.supported) {
       const enabled = Music.toggle();
       showToast(enabled ? '背景音乐已开启' : '背景音乐已关闭', 1700);
+      return;
+    }
+    const motionOverlay = $('motion-export');
+    if (e.key === 'Escape' && motionOverlay && !motionOverlay.hidden) {
+      const cancel = $('motion-cancel'); if (cancel) cancel.click();
       return;
     }
     if (e.key === 'Escape' && state.mode === 'finale') restartJourney();
