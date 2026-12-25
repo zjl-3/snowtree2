@@ -787,7 +787,7 @@
   topperBuilders.galaxy = function (accent, glow, pal) {
     const g = new T.Group();
     const c1 = pal.accents[0] || '#79aaff', c2 = pal.accents[1] || '#b793ff';
-    const starMat = mat(mix(c1, '#d7edff', 0.34), { roughness: 0.15, metalness: 0.66, glow: 0.56 });
+    const starMat = mat(mix(c1, '#d7edff', 0.18), { roughness: 0.15, metalness: 0.66, glow: 0.45 });
     const bright = mat(mix(accent, '#ffffff', 0.32), { roughness: 0.13, metalness: 0.42, glow: 0.88 });
     const ringMat = mat(mix(c2, '#e8f7ff', 0.22), { roughness: 0.18, metalness: 0.72, glow: 0.50 });
     const star = add(g, starGeo(8, 0.59, 0.19, 0.16, 0.055), starMat);
@@ -872,7 +872,7 @@
 
   topperBuilders.dreamy = function (accent, glow, pal) {
     const g = new T.Group();
-    const moonMat = mat(mix(pal.accents[0] || '#ff9ee5', '#ffe6d8', 0.30), { roughness: 0.20, metalness: 0.40, glow: 0.42 });
+    const moonMat = mat(mix(pal.accents[0] || '#ff9ee5', '#ffcbe8', 0.16), { roughness: 0.20, metalness: 0.40, glow: 0.38 });
     const crystal = mat(mix(accent, '#e7ffff', 0.34), { roughness: 0.12, metalness: 0.30, glow: 0.85 });
     const gold = mat('#ffe4a3', { roughness: 0.18, metalness: 0.68, glow: 0.50 });
     const s = new T.Shape(); s.absarc(0, 0, 0.74, 0, TAU, false);

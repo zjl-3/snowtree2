@@ -331,12 +331,12 @@
       const geo = this._makeSprigGeometry();
       const glassy = shape.vibe === 'dreamy';
       const metal = shape.vibe === 'galaxy' ? 0.34 : shape.vibe === 'quirky' ? 0.20 : glassy ? 0.30 : shape.vibe === 'festive' ? 0.14 : shape.vibe === 'wonder' ? 0.20 : 0.10;
-      const rough = shape.vibe === 'galaxy' ? 0.40 : glassy ? 0.22 : shape.vibe === 'festive' ? 0.60 : 0.68;
+      const rough = shape.vibe === 'galaxy' ? 0.40 : glassy ? 0.26 : shape.vibe === 'festive' ? 0.60 : 0.68;
       const mat = new T.MeshStandardMaterial({
         color: 0xffffff, vertexColors: true, side: T.DoubleSide, roughness: rough, metalness: metal,
-        emissive: decodeColor(glassy ? pal.accents[1] : pal.mid[1]),
-        emissiveIntensity: shape.vibe === 'galaxy' ? 0.34 : shape.vibe === 'quirky' ? 0.22 : glassy ? 0.24 : shape.vibe === 'wonder' ? 0.14 : 0.18,
-        transparent: glassy, opacity: glassy ? 0.92 : 1, depthWrite: true
+        emissive: decodeColor(glassy ? pal.mid[2] : pal.mid[1]),
+        emissiveIntensity: shape.vibe === 'galaxy' ? 0.34 : shape.vibe === 'quirky' ? 0.22 : glassy ? 0.19 : shape.vibe === 'wonder' ? 0.14 : 0.18,
+        transparent: glassy, opacity: glassy ? 0.95 : 1, depthWrite: true
       });
       const mesh = new T.InstancedMesh(geo, mat, sprigs.length);
       mesh.instanceMatrix.setUsage(T.DynamicDrawUsage); mesh.frustumCulled = false;
@@ -349,7 +349,7 @@
       // Galaxy trees gain translucent crystal shards between the needles.
       if (shape.vibe === 'galaxy') {
         const rng = G.mulberry32((profile.seed ^ 0x741ca11) >>> 0);
-        const shardCount = Math.min(220, Math.round(sprigs.length * 0.14));
+        const shardCount = Math.min(150, Math.round(sprigs.length * 0.085));
         const smat = new T.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.72, blending: T.AdditiveBlending, depthWrite: false });
         const smesh = new T.InstancedMesh(new T.OctahedronGeometry(1, 0), smat, shardCount);
         smesh.instanceMatrix.setUsage(T.DynamicDrawUsage); smesh.frustumCulled = false;
@@ -444,14 +444,14 @@
         const charm = Charms.create(rec.id, { accent: rec.color, glow: rec.glow || rec.color });
         if (charm) {
           group = new T.Group();
-          charm.scale.setScalar(r * 1.34);
-          charm.position.z = r * 0.045;
+          charm.scale.setScalar(r * 1.16);
+          charm.position.z = r * 0.032;
           group.add(charm);
           const halo = new T.Sprite(new T.SpriteMaterial({
             map: this.glowTexture, color: decodeColor(rec.glow || rec.color), transparent: true,
-            opacity: 0.26, blending: T.AdditiveBlending, depthWrite: false
+            opacity: 0.19, blending: T.AdditiveBlending, depthWrite: false
           }));
-          halo.scale.setScalar(r * 3.45);
+          halo.scale.setScalar(r * 2.95);
           halo.position.z = -r * 0.20;
           group.add(halo);
           group.userData.charm = charm;
@@ -515,7 +515,7 @@
     _buildSeals(profile, shape, seals) {
       this.orbitGroup = new T.Group(); this.worldGroup.add(this.orbitGroup);
       const groups = seals.map(rec => {
-        const group = this._makeAnswerCharm(rec, 0.84);
+        const group = this._makeAnswerCharm(rec, 0.94);
         group.scale.setScalar(0.001);
         group.userData.rec = rec; group.userData.baseScale = 1;
         group.userData.from = shape.centerAt(0.24 + rec.answerIndex * 0.04);
@@ -599,10 +599,10 @@
       // V3 keeps the crown tied to the fifth answer's art direction; the first answer supplies its jewel.
       art.scale.setScalar(0.94);
       spin.add(art);
-      const halo = new T.Sprite(new T.SpriteMaterial({ map: this.glowTexture, color: glow, transparent: true, opacity: 0.38, blending: T.AdditiveBlending, depthWrite: false }));
-      halo.scale.setScalar(2.35);
+      const halo = new T.Sprite(new T.SpriteMaterial({ map: this.glowTexture, color: glow, transparent: true, opacity: 0.29, blending: T.AdditiveBlending, depthWrite: false }));
+      halo.scale.setScalar(2.16);
       group.add(halo);
-      const point = new T.PointLight(glow, 25, 8, 2.0); point.position.set(0, 0.08, 0.45); group.add(point);
+      const point = new T.PointLight(glow, 21, 8, 2.0); point.position.set(0, 0.08, 0.45); group.add(point);
       group.scale.setScalar(0.001); this.treePivot.add(group);
       this.refs.topper = { group, spin, halo, point, basePos: top.clone(), art };
     }
@@ -667,7 +667,7 @@
       group.add(charm);
       const halo = new T.Sprite(new T.SpriteMaterial({
         map: this.glowTexture, color: decodeColor(answer.glow || answer.accent), transparent: true,
-        opacity: 0.20, blending: T.AdditiveBlending, depthWrite: false
+        opacity: 0.16, blending: T.AdditiveBlending, depthWrite: false
       }));
       halo.scale.setScalar(unit * 3.15); halo.position.z = -unit * 0.42; group.add(halo);
       // The lead flying fish is deliberately outside the silhouette — the tree name should be
@@ -709,7 +709,7 @@
         Math.sin(time * 1.05 + phase) * 0.075 + (this.recording ? this.recordWish * 0.16 : (this.wishPulse || 0) * 0.18)
       );
       hero.group.scale.setScalar(Math.max(0.001, pop * (1 + excite * 0.13)));
-      hero.halo.material.opacity = 0.17 + Math.sin(time * 1.2 + phase) * 0.025 + excite * 0.2 + (this.recording ? this.recordWish * 0.10 : 0);
+      hero.halo.material.opacity = 0.14 + Math.sin(time * 1.2 + phase) * 0.022 + excite * 0.18 + (this.recording ? this.recordWish * 0.10 : 0);
       if (hero.charm.userData.tick) hero.charm.userData.tick(time + phase, excite + (this.recording ? this.recordWish * 0.4 : 0));
     }
 
@@ -725,7 +725,7 @@
     _buildFloaters(profile, shape) {
       if (shape.vibe !== 'quirky' && shape.vibe !== 'galaxy') return;
       const rng = G.mulberry32((profile.seed ^ 0xf10a7e55) >>> 0);
-      const count = shape.vibe === 'quirky' ? 18 : 12;
+      const count = shape.vibe === 'quirky' ? 12 : 8;
       const items = [];
       for (let i = 0; i < count; i++) {
         const mat = new T.MeshStandardMaterial({ color: decodeColor(shape.palette.accents[i % shape.palette.accents.length]), emissive: decodeColor(shape.palette.accents[i % shape.palette.accents.length]), emissiveIntensity: 0.40, roughness: 0.28, metalness: 0.52 });
@@ -733,7 +733,7 @@
         const geo = type === 0 ? new T.BoxGeometry(0.13, 0.13, 0.13) : type === 1 ? new T.TetrahedronGeometry(0.14) : type === 2 ? new T.TorusGeometry(0.12, 0.027, 6, 14) : new T.OctahedronGeometry(0.12);
         const mesh = new T.Mesh(geo, mat); const a = rng() * TAU, r = shape.radius * (1.25 + rng() * 0.55), y = shape.height * (0.18 + rng() * 0.76);
         mesh.position.set(Math.cos(a) * r, y, Math.sin(a) * r); mesh.rotation.set(rng() * TAU, rng() * TAU, rng() * TAU); mesh.scale.setScalar(0.001);
-        this.worldGroup.add(mesh); items.push({ mesh, base: mesh.position.clone(), phase: rng() * TAU, start: 0.72 + rng() * 0.15, speed: 0.3 + rng() * 0.45, baseScale: 0.72 + rng() * 0.6 });
+        this.worldGroup.add(mesh); items.push({ mesh, base: mesh.position.clone(), phase: rng() * TAU, start: 0.72 + rng() * 0.15, speed: 0.3 + rng() * 0.45, baseScale: 0.56 + rng() * 0.46 });
       }
       this.refs.floaters = items;
     }
@@ -929,7 +929,7 @@
         group.quaternion.copy(q);
         group.scale.setScalar(Math.max(0.001, pop * (1 + excite * 0.16)));
         if (u.charm && u.charm.userData.tick && p > 0) u.charm.userData.tick(time + rec.phase * 0.13, excite);
-        if (u.halo) u.halo.material.opacity = 0.24 + Math.sin(time * 1.3 + rec.phase) * 0.035 + excite * 0.20;
+        if (u.halo) u.halo.material.opacity = 0.17 + Math.sin(time * 1.3 + rec.phase) * 0.024 + excite * 0.16;
       });
 
       // The five answer seals orbit around the finished tree as persistent memories of the choices.
@@ -943,7 +943,7 @@
         group.position.copy(u.from).lerp(target, e);
         group.scale.setScalar(Math.max(0.001, pop * (1 + excite * 0.16)));
         if (u.charm && u.charm.userData.tick && p > 0) u.charm.userData.tick(time + rec.phase * 0.13 + i * 0.8, excite);
-        if (u.halo) u.halo.material.opacity = 0.23 + Math.sin(time * 1.3 + rec.phase) * 0.035 + excite * 0.20;
+        if (u.halo) u.halo.material.opacity = 0.16 + Math.sin(time * 1.3 + rec.phase) * 0.024 + excite * 0.16;
       });
       this._poseHero(time, g);
 
@@ -979,8 +979,8 @@
         top.group.position.copy(top.basePos); top.group.position.y += Math.sin(time * 1.15) * 0.035 * topP;
         const wishScale = 1 + wishBoost * 0.24;
         top.group.scale.setScalar(Math.max(0.001, e * pulse * wishScale)); top.spin.rotation.y = time * 0.36 + Math.sin(time * 0.52) * 0.16;
-        top.halo.material.opacity = Math.min(1, (0.42 + 0.12 * Math.sin(time * 1.8) + wishBoost * 0.25) * topP);
-        top.point.intensity = 28 * topP * (0.84 + 0.16 * Math.sin(time * 1.8)) * (1 + wishBoost * 1.1);
+        top.halo.material.opacity = Math.min(1, (0.30 + 0.085 * Math.sin(time * 1.8) + wishBoost * 0.26) * topP);
+        top.point.intensity = 24 * topP * (0.84 + 0.16 * Math.sin(time * 1.8)) * (1 + wishBoost * 1.1);
         if (top.art && top.art.userData.tick) top.art.userData.tick(time, Math.min(1, wishBoost));
       }
 
