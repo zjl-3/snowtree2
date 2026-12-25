@@ -18,6 +18,41 @@
     };
   }
 
+  // V3 silhouettes: the fifth answer chooses a distinct structural family, not just a palette.
+  const FORM_TWEAKS = {
+    galaxy: { height: 1.10, radius: 0.80, density: 0.94, exponent: 1.10, asym: -0.025, sweep: 0.015, droop: -0.025, band: 1.16, tiers: 0, lean: 0.00 },
+    festive: { height: 0.98, radius: 1.075, density: 1.12, exponent: 0.95, asym: -0.018, sweep: -0.018, droop: 0.015, band: 1.20, tiers: 0, lean: 0.00 },
+    quirky: { height: 1.035, radius: 1.00, density: 0.80, exponent: 0.96, asym: 0.10, sweep: 0.16, droop: -0.03, band: 1.15, tiers: 0, lean: 0.05 },
+    dreamy: { height: 1.03, radius: 1.025, density: 1.035, exponent: 0.92, asym: -0.015, sweep: 0.025, droop: 0.12, band: 1.10, tiers: 0, lean: 0.00 },
+    wonder: { height: 1.065, radius: 0.985, density: 0.56, exponent: 0.90, asym: 0.06, sweep: 0.18, droop: -0.10, band: 0.82, tiers: 0, lean: 0.02 }
+  };
+
+  // Every earlier answer also bends the structure. These are deliberately small multipliers
+  // layered on top of the existing seeded parameters, so identity remains deterministic.
+  const WISH_TWEAKS = {
+    courage: { height: 1.035, radius: 0.96, exponent: 1.055, band: 1.10 },
+    joy: { radius: 1.045, density: 1.045, band: 1.18 },
+    freedom: { sweep: 0.055, lean: 0.065, asym: 0.035 },
+    luck: { radius: 1.025, density: 1.035, band: 1.30 },
+    wealth: { radius: 1.025, density: 1.065, band: 1.08, exponent: 0.96 }
+  };
+
+  const COMPANION_TWEAKS = {
+    cat: { asym: 0.035, droop: 0.045, sweep: 0.02 },
+    penguin: { height: 1.025, radius: 0.96, asym: -0.02, sweep: -0.02 },
+    fish: { sweep: 0.085, asym: 0.045, droop: -0.025 },
+    robot: { angular: true, tiers: 1, band: 1.15, asym: -0.025 },
+    bear: { radius: 1.055, height: 0.975, density: 1.035 }
+  };
+
+  const GIFT_TWEAKS = {
+    savings: { density: 1.055, radius: 1.015 },
+    travel: { sweep: 0.065, height: 1.025 },
+    chance: { height: 1.035, radius: 0.98, tiers: 1 },
+    health: { density: 1.045, radius: 1.02, height: 1.012 },
+    bond: { asym: 0.035, band: 1.10, sweep: 0.02 }
+  };
+
   function bezierPoint(b, u, out) {
     const m = 1 - u, a = m * m * m, c1 = 3 * m * m * u, c2 = 3 * m * u * u, d = u * u * u;
     return (out || new T.Vector3()).set(
@@ -80,6 +115,40 @@
       this.sweep += modifiers.sweep;
       this.angular = profile.angular || this.vibe === 'quirky';
 
+      const form = FORM_TWEAKS[this.vibe] || {};
+      const wishForm = WISH_TWEAKS[this.wish] || {};
+      const companionForm = COMPANION_TWEAKS[this.companion] || {};
+      const giftForm = GIFT_TWEAKS[this.gift] || {};
+      this.form = form;
+      this.height *= form.height || 1;
+      this.radius *= form.radius || 1;
+      this.density *= form.density || 1;
+      this.exponent = clamp(this.exponent * (form.exponent || 1), 0.48, 1.22);
+      this.asym = clamp(this.asym + (form.asym || 0), -0.18, 0.38);
+      this.sweep = clamp(this.sweep + (form.sweep || 0), -0.16, 0.50);
+      this.droop = clamp(this.droop + (form.droop || 0), 0.62, 1.66);
+      this.band *= form.band || 1;
+      this.lean += form.lean || 0;
+      this.tiers = clamp(Math.round(this.tiers + (form.tiers || 0)), 3, 12);
+      // The first and fourth answers shape the spire too.
+      for (const tweak of [wishForm, giftForm, companionForm]) {
+        this.height *= tweak.height || 1;
+        this.radius *= tweak.radius || 1;
+        this.density *= tweak.density || 1;
+        this.exponent = clamp(this.exponent * (tweak.exponent || 1), 0.48, 1.22);
+        this.asym = clamp(this.asym + (tweak.asym || 0), -0.18, 0.38);
+        this.sweep = clamp(this.sweep + (tweak.sweep || 0), -0.16, 0.50);
+        this.droop = clamp(this.droop + (tweak.droop || 0), 0.62, 1.66);
+        this.band *= tweak.band || 1;
+        this.lean += tweak.lean || 0;
+        this.tiers = clamp(this.tiers + (tweak.tiers || 0), 3, 12);
+        this.angular = this.angular || !!tweak.angular;
+      }
+      // Keep the compounded answer modifiers within a stable, camera-friendly envelope.
+      this.height = clamp(this.height, 4.10, 5.85);
+      this.radius = clamp(this.radius, 1.05, 1.95);
+      this.density = clamp(this.density, 0.50, 1.34);
+
       this.limits = {
         low: { sprigs: 900, baubles: 28, dust: 70, secondaryPerBranch: 1, radialSegments: 5 },
         medium: { sprigs: 1450, baubles: 38, dust: 100, secondaryPerBranch: 2, radialSegments: 5 },
@@ -90,8 +159,21 @@
     centerAt(t, out) {
       t = clamp(t, 0, 1);
       const wave = Math.sin(Math.PI * t);
-      const x = this.sweep * 1.22 * wave + this.lean * (t - 0.2) * 0.62 + 0.025 * Math.sin(t * 7 + this.phase);
-      const z = this.sweep * 0.24 * Math.sin(t * Math.PI * 1.45 + this.phase);
+      let x = this.sweep * 1.22 * wave + this.lean * (t - 0.2) * 0.62 + 0.025 * Math.sin(t * 7 + this.phase);
+      let z = this.sweep * 0.24 * Math.sin(t * Math.PI * 1.45 + this.phase);
+      if (this.vibe === 'quirky') {
+        x += 0.16 * Math.sin(t * Math.PI * 2.05 + this.phase) * wave + 0.055 * Math.sin(t * 6.2 + this.phase * 0.7);
+        z += 0.19 * Math.sin(t * Math.PI * 1.55 + this.phase) * wave;
+      } else if (this.vibe === 'wonder') {
+        x += 0.15 * Math.pow(t, 1.35) * Math.sin(t * 4.4 + this.phase * 0.65) * wave + 0.065 * wave * Math.sin(t * 6.4 + this.phase);
+        z += 0.15 * Math.sin(t * Math.PI * 1.65 + this.phase) * wave;
+      } else if (this.vibe === 'galaxy') {
+        x += 0.032 * Math.sin(t * 8.0 + this.phase) * wave;
+        z += 0.04 * Math.sin(t * Math.PI * 1.5 + this.phase) * wave;
+      } else if (this.vibe === 'dreamy') {
+        x += 0.035 * Math.sin(t * 3.6 + this.phase) * wave;
+        z += 0.05 * Math.sin(t * Math.PI * 1.3 + this.phase) * wave;
+      }
       return (out || V3()).set(x, t * this.height, z);
     }
 
@@ -118,8 +200,27 @@
       const asym = 1 + this.asym * wind + (this.day === 'cycle' ? 0.05 * Math.sin(angle * 2 + t * 5) : 0);
       const ridges = 1 + 0.060 * Math.sin(angle * 3 + t * 5.5 + this.phase) + 0.032 * Math.sin(angle * 5 - t * 8.2 + this.noisePhase);
       const edge = 1 + 0.025 * Math.sin(t * 23 + angle * 2 + this.phase);
-      const raw = taper * belly * band * asym * ridges * edge;
-      return Math.max(0.022, this.radius * raw * 1.045);
+      let styled = taper * belly * band * asym * ridges * edge;
+      if (this.vibe === 'galaxy') {
+        // Tall, slender and finely fluted, like a star needle.
+        styled *= 1 + 0.042 * Math.sin(angle * 8 + t * 2.4 + this.phase) + 0.030 * Math.sin(t * 22 + angle * 3);
+      } else if (this.vibe === 'festive') {
+        // Full scalloped boughs: alternating wide layers read as a rich, generous crown.
+        const scallop = Math.pow(0.5 + 0.5 * Math.cos(t * this.tiers * TAU + this.noisePhase + 0.35), 1.8);
+        styled *= 1 + 0.105 * scallop;
+      } else if (this.vibe === 'quirky') {
+        // A single gravity-defying lobe transforms the cone into an off-balance, playful swirl.
+        const lobe = Math.pow(0.5 + 0.5 * Math.cos(angle - 0.85 + t * 4.6 + this.phase), 1.55);
+        styled *= 0.72 + 0.52 * lobe + 0.10 * Math.sin(angle * 3 - t * 7.5 + this.phase);
+      } else if (this.vibe === 'dreamy') {
+        // Layered glass skirts, soft and wide toward the lower crown.
+        const tier = Math.pow(0.5 + 0.5 * Math.cos(t * 3.0 * Math.PI + this.phase * 0.4), 2.0);
+        styled *= 0.95 + 0.12 * tier + 0.075 * Math.pow(0.5 + 0.5 * Math.cos(angle * 2 + t * 5.4 + this.noisePhase), 2.0);
+      } else if (this.vibe === 'wonder') {
+        // Wind-carved lobes and long open arcs.
+        styled *= 0.81 + 0.21 * (0.5 + 0.5 * Math.sin(angle * 2 + t * 6.6 + this.phase)) + 0.07 * Math.sin(angle * 3 - t * 3.8 + this.noisePhase);
+      }
+      return Math.max(0.022, this.radius * styled * 1.045);
     }
   }
 
@@ -128,23 +229,44 @@
       const rng = mulberry32((profile.seed ^ 0x87a31c5d) >>> 0);
       const primaries = [];
       const secondaries = [];
-      const levels = clamp(Math.round(shape.tiers + 9 + (shape.density - 1) * 3), 12, 18);
+      let levels = clamp(Math.round(shape.tiers + 9 + (shape.density - 1) * 3), 12, 18);
+      if (shape.vibe === 'galaxy') levels = clamp(levels + 3, 15, 21);
+      else if (shape.vibe === 'festive') levels = clamp(levels + 1, 13, 19);
+      else if (shape.vibe === 'quirky') levels = clamp(levels - 2, 10, 15);
+      else if (shape.vibe === 'wonder') levels = clamp(levels - 6, 8, 12);
       let id = 0;
       for (let level = 0; level < levels; level++) {
         const levelN = level / (levels - 1);
         const baseT = 0.035 + levelN * 0.865;
-        const count = baseT > 0.72 ? 2 : 3;
+        let count = baseT > 0.72 ? 2 : 3;
+        if (shape.vibe === 'festive') count = baseT > 0.78 ? 2 : (level % 2 ? 4 : 3);
+        else if (shape.vibe === 'galaxy') count = baseT > 0.68 ? 2 : 3;
+        else if (shape.vibe === 'quirky') count = (level % 2 ? 2 : 3) + (rng() < 0.24 ? 1 : 0);
+        else if (shape.vibe === 'wonder') count = baseT > 0.70 ? 1 : 2;
         const baseAngle = level * 2.399963 + shape.phase * 0.35;
         for (let k = 0; k < count; k++) {
           const t = clamp(baseT + (rng() - 0.5) * 0.035, 0.025, 0.93);
           const angle = baseAngle + k * TAU / count + (rng() - 0.5) * 0.34;
-          const depth = 0.78 + rng() * 0.30;
+          const depth = shape.vibe === 'quirky' ? 0.56 + rng() * 0.76
+            : shape.vibe === 'wonder' ? 0.86 + rng() * 0.34
+            : shape.vibe === 'galaxy' ? 0.79 + rng() * 0.26
+            : shape.vibe === 'dreamy' ? 0.86 + rng() * 0.30
+            : 0.78 + rng() * 0.30;
           const span = Math.max(0.11, shape.radiusAt(t, angle) * depth);
           const dir = V3(Math.cos(angle), 0, Math.sin(angle));
           const tangent = V3(-Math.sin(angle), 0, Math.cos(angle));
           const root = shape.centerAt(t);
-          const curl = ((k % 2 ? 1 : -1) * (0.08 + rng() * 0.08) + shape.sweep * 0.52) * (shape.angular ? 1.25 : 1);
-          const lift = 0.10 + rng() * 0.13 + 0.05 * t;
+          let curl;
+          if (shape.vibe === 'wonder') curl = 0.08 + rng() * 0.13 + shape.sweep * 0.95;
+          else if (shape.vibe === 'quirky') curl = (k % 2 ? 1 : -1) * (0.14 + rng() * 0.20) + (rng() - 0.5) * 0.28 + shape.sweep * 0.55;
+          else if (shape.vibe === 'galaxy') curl = (k % 2 ? 1 : -1) * (0.03 + rng() * 0.055) + shape.sweep * 0.34;
+          else curl = ((k % 2 ? 1 : -1) * (0.08 + rng() * 0.08) + shape.sweep * 0.52) * (shape.angular ? 1.25 : 1);
+          let lift;
+          if (shape.vibe === 'galaxy') lift = 0.17 + rng() * 0.19 + 0.05 * t;
+          else if (shape.vibe === 'wonder') lift = 0.15 + rng() * 0.17 + 0.06 * t;
+          else if (shape.vibe === 'quirky') lift = (rng() < 0.22 ? -0.065 + rng() * 0.06 : 0.08 + rng() * 0.25) + 0.04 * t;
+          else if (shape.vibe === 'dreamy') lift = 0.055 + rng() * 0.11 + 0.03 * t;
+          else lift = 0.10 + rng() * 0.13 + 0.05 * t;
           const p0 = root.clone().addScaledVector(dir, 0.025);
           const p1 = root.clone().addScaledVector(dir, span * 0.34).addScaledVector(tangent, curl * span * 0.16).add(V3(0, lift, 0));
           const p2 = root.clone().addScaledVector(dir, span * 0.72).addScaledVector(tangent, curl * span * 0.42).add(V3(0, lift * (shape.angular ? 0.24 : 0.62), 0));
@@ -164,7 +286,7 @@
       }
 
       primaries.sort((a, b) => a.t - b.t || a.angle - b.angle);
-      const subCount = shape.limits.secondaryPerBranch;
+      const subCount = shape.vibe === 'wonder' ? 1 : shape.limits.secondaryPerBranch;
       primaries.forEach((primary, pi) => {
         const srng = mulberry32((profile.seed ^ Math.imul(pi + 11, 2654435761) ^ primary.seed) >>> 0);
         for (let s = 0; s < subCount; s++) {
@@ -202,7 +324,9 @@
       const rng = mulberry32((profile.seed ^ 0x1f0a9e37) >>> 0);
       const raw = [];
       const max = shape.limits.sprigs;
-      const density = clamp(shape.density * shape.mod.foliage, 0.64, 1.38);
+      const density = clamp(shape.density * shape.mod.foliage, 0.30, 1.50);
+      const styleWidth = shape.vibe === 'galaxy' ? 0.84 : shape.vibe === 'wonder' ? 0.80 : shape.vibe === 'festive' ? 1.05 : shape.vibe === 'dreamy' ? 1.04 : 1.0;
+      const styleLength = shape.vibe === 'galaxy' ? 1.06 : shape.vibe === 'wonder' ? 1.20 : shape.vibe === 'festive' ? 1.04 : shape.vibe === 'dreamy' ? 1.08 : 1.0;
       const palette = {
         dark: colors.dark.map(c => new T.Color(c)),
         mid: colors.mid.map(c => new T.Color(c)),
@@ -238,13 +362,14 @@
           rollQuat.setFromAxisAngle(up, brng() * TAU);
           quat.multiply(rollQuat);
           const topFade = 1 - clamp(branch.t * 0.25, 0, 0.22);
-          const width = (0.30 + brng() * 0.27) * shape.mod.foliage * topFade;
-          const length = (0.48 + brng() * 0.43) * shape.mod.foliage * topFade;
+          const width = (0.30 + brng() * 0.27) * shape.mod.foliage * topFade * styleWidth;
+          const length = (0.48 + brng() * 0.43) * shape.mod.foliage * topFade * styleLength;
           const depth = width * (0.72 + brng() * 0.24);
           const scale = V3(width, length, depth);
           const lifted = pos.clone().addScaledVector(radial, (brng() - 0.5) * 0.05).add(V3(0, (brng() - 0.5) * 0.04, 0));
 
-          const grade = branch.t * 0.68 + u * 0.22 + brng() * 0.10 + (branch.layer === 0 ? -0.07 : branch.layer === 2 ? 0.06 : 0);
+          const gradeOffset = shape.vibe === 'wonder' ? 0.09 : shape.vibe === 'galaxy' ? -0.035 : shape.vibe === 'dreamy' ? 0.04 : shape.vibe === 'festive' ? 0.02 : 0;
+          const grade = branch.t * 0.68 + u * 0.22 + brng() * 0.10 + gradeOffset + (branch.layer === 0 ? -0.07 : branch.layer === 2 ? 0.06 : 0);
           let baseColor;
           if (grade < 0.19) baseColor = palette.dark[(brng() * palette.dark.length) | 0];
           else if (grade < 0.50) baseColor = palette.mid[(brng() * palette.mid.length) | 0];
@@ -303,7 +428,8 @@
         const hit = OrnamentGenerator._attach(rng, attachBranches, used, { uMin: group === 'companion' ? 0.42 : 0.30, uMax: 0.97, minDist, tMin: 0.08, tMax: 0.86 });
         const center = shape.centerAt(hit.branch.t);
         const normal = V3(hit.pos.x - center.x, 0.16, hit.pos.z - center.z).normalize();
-        const surface = hit.pos.clone().addScaledVector(normal, radius * 0.42 + 0.055);
+        // Stand proud of the needle collar so each answer reads as a real, graspable charm.
+        const surface = hit.pos.clone().addScaledVector(normal, radius * 0.72 + 0.085);
         const rec = {
           type: 'medallion', group, id, answerIndex: idx, pos: surface, normal, radius,
           color: answers[idx].accent, glow: answers[idx].glow || answers[idx].accent,
@@ -314,35 +440,36 @@
       };
 
       const specs = [];
+      const tierFactor = shape.tier === 'low' ? 0.46 : shape.tier === 'medium' ? 0.62 : 1;
       const counts = [
-        ['companion', answers[2].id, 2, shape.day === 'rest' ? 5 : 6, 0.25, 0.205],
-        ['activity', answers[1].id, 1, shape.day === 'rest' ? 3 : 4, 0.245, 0.190],
-        ['gift', answers[3].id, 3, (shape.gift === 'health' || shape.day === 'rest') ? 5 : 4, 0.24, 0.185]
+        ['companion', answers[2].id, 2, Math.max(3, Math.round((shape.day === 'rest' ? 5 : 6) * tierFactor)), 0.33, 0.232],
+        ['activity', answers[1].id, 1, Math.max(2, Math.round((shape.day === 'rest' ? 3 : 4) * tierFactor)), 0.32, 0.212],
+        ['gift', answers[3].id, 3, Math.max(2, Math.round(((shape.gift === 'health' || shape.day === 'rest') ? 5 : 4) * tierFactor)), 0.31, 0.205]
       ];
       counts.forEach(row => { for (let i = 0; i < row[3]; i++) specs.push(row); });
       // Shuffle deterministically so different answer families are spread around the whole tree.
       for (let i = specs.length - 1; i > 0; i--) { const j = (rng() * (i + 1)) | 0; const tmp = specs[i]; specs[i] = specs[j]; specs[j] = tmp; }
       specs.forEach(row => addSpecial(row[0], row[1], row[2], row[5] + rng() * 0.018, row[4]));
 
-      const starCount = 5 + ((rng() * 3) | 0);
+      const starCount = Math.max(3, Math.round((4 + ((rng() * 2) | 0)) * tierFactor));
       for (let i = 0; i < starCount; i++) {
-        const hit = OrnamentGenerator._attach(rng, attachBranches, used, { uMin: 0.26, uMax: 0.97, minDist: 0.21, tMin: 0.1, tMax: 0.9 });
+        const hit = OrnamentGenerator._attach(rng, attachBranches, used, { uMin: 0.26, uMax: 0.97, minDist: 0.275, tMin: 0.1, tMax: 0.9 });
         const center = shape.centerAt(hit.branch.t);
-        const radius = 0.115 + rng() * 0.045, normal = V3(hit.pos.x - center.x, 0.24, hit.pos.z - center.z).normalize();
+        const radius = 0.145 + rng() * 0.045, normal = V3(hit.pos.x - center.x, 0.24, hit.pos.z - center.z).normalize();
         const rec = {
-          type: 'star', group: 'wish', id: profile.wishId, answerIndex: 0, pos: hit.pos.clone().addScaledVector(normal, radius * 0.38 + 0.045),
+          type: 'star', group: 'wish', id: profile.wishId, answerIndex: 0, pos: hit.pos.clone().addScaledVector(normal, radius * 0.72 + 0.085),
           normal, radius, color: colors.accents[(i + 1) % colors.accents.length], glow: answers[0].glow,
           start: 0.55 + rng() * 0.14, dur: 0.085, seed: rng(), phase: rng() * TAU
         };
         used.push(rec); ornaments.push(rec);
       }
 
-      const target = Math.round(clamp(44 + rng() * 8 + (shape.density - 0.95) * 28, 38, 70));
-      const baubleTarget = Math.min(target, shape.limits.baubles + 15);
+      const target = Math.round(clamp((shape.vibe === 'festive' ? 35 : 26) + rng() * 6 + (shape.density - 0.95) * 18, 22, 42));
+      const baubleTarget = Math.min(target, shape.limits.baubles + 3);
       const accentPool = [answers[0].accent].concat(colors.accents, colors.garland);
       let guard = 0;
       while (used.length < baubleTarget && guard++ < baubleTarget * 4) {
-        const hit = OrnamentGenerator._attach(rng, attachBranches, used, { uMin: 0.24, uMax: 0.975, minDist: 0.18, tMin: 0.055, tMax: 0.91 });
+        const hit = OrnamentGenerator._attach(rng, attachBranches, used, { uMin: 0.24, uMax: 0.975, minDist: 0.23, tMin: 0.055, tMax: 0.91 });
         const roll = rng();
         const kind = roll < 0.13 ? 'drop' : roll < 0.31 ? 'facet' : roll < 0.40 ? 'ring' : 'round';
         const radius = (kind === 'facet' ? 0.095 : 0.085) + rng() * 0.072;
@@ -376,7 +503,7 @@
   class LightingGenerator {
     static generate(profile, shape, colors) {
       const rng = mulberry32((profile.seed ^ 0x4c1f7a11) >>> 0);
-      const wrapCount = profile.wraps || 2;
+      const wrapCount = (shape.vibe === 'wonder' || shape.vibe === 'quirky') ? 1 : (profile.wraps || 2);
       const ribbons = [];
       const lights = [];
       let totalLights = 0;
@@ -399,7 +526,7 @@
           lights.push({
             pos: p.clone(), color: colors.accents[(i + wrap * 2) % colors.accents.length],
             phase: i * 0.71 + wrap * 1.8 + rng() * 0.4,
-            size: (shape.vibe === 'festive' ? 0.24 : shape.vibe === 'galaxy' ? 0.21 : 0.185) * shape.mod.sparkle * (0.82 + rng() * 0.36),
+            size: (shape.vibe === 'festive' ? 0.21 : shape.vibe === 'galaxy' ? 0.185 : 0.165) * shape.mod.sparkle * (0.82 + rng() * 0.36),
             order: totalLights / Math.max(1, 42 * wrapCount), start: 0.64 + rng() * 0.025
           });
           totalLights++;
@@ -432,13 +559,13 @@
         });
       }
       const rings = [];
-      const ringCount = shape.mod.orbit;
+      const ringCount = { galaxy: 2, festive: 1, quirky: 1, dreamy: 2, wonder: 2 }[shape.vibe] == null ? shape.mod.orbit : { galaxy: 2, festive: 1, quirky: 1, dreamy: 2, wonder: 2 }[shape.vibe];
       for (let i = 0; i < ringCount; i++) {
         rings.push({
           radius: shape.radius * (1.42 + i * 0.24), y: shape.height * (0.42 + (i % 3) * 0.105),
           tiltX: 1.08 + (i % 3) * 0.15 + rng() * 0.18, tiltZ: -0.34 + i * 0.23 + rng() * 0.15,
           color: colors.garland[i % colors.garland.length], speed: (0.07 + i * 0.018) * (i % 2 ? -1 : 1),
-          start: 0.73 + i * 0.035, alpha: 0.34 - i * 0.045, phase: rng() * TAU
+          start: 0.73 + i * 0.035, alpha: 0.145 - i * 0.032, phase: rng() * TAU
         });
       }
       return { dust, rings };

@@ -42,6 +42,15 @@
   scene.setPrelude();
   state.use3D = !!(ThreeTree && ThreeTree.supported);
   scene.externalTree = state.use3D;
+  if (ThreeTree) ThreeTree.onAnswerPick = rec => {
+    if (!rec) return;
+    const question = QUESTIONS[rec.answerIndex];
+    const answer = question && question.answers.find(a => a.id === rec.id);
+    if (!answer) return;
+    const tags = ['愿望', '假期', '奇怪伙伴', '给明年的礼物', '树的模样'];
+    showToast(`${tags[rec.answerIndex] || '答案'} · ${answer.label}`, 3000);
+    announce(`你接住的答案是：${answer.label}。`);
+  };
 
   function reduced() { return !!motionQuery.matches; }
   function timing() {
@@ -565,7 +574,7 @@
     els.motionBtn.querySelector('span').textContent = '保存动态贺卡';
     const hint = els.resultCard.querySelector('.wish-hint');
     if (hint) hint.innerHTML = state.use3D
-      ? '<span aria-hidden="true"></span>拖动旋转 · 双指缩放 · 轻触树身许愿'
+      ? '<span aria-hidden="true"></span>拖动旋转 · 双指缩放 · 点按挂件看答案 · 轻触树身许愿'
       : '<span aria-hidden="true"></span>轻触树身，许一个愿望';
   }
 
@@ -731,13 +740,13 @@
     const label = els.motionBtn.querySelector('span');
     const all = [els.downloadBtn, els.motionBtn, els.shareBtn, els.restartBtn];
     all.forEach(btn => { btn.disabled = true; });
-    label.textContent = '正在录制…';
+    label.textContent = '正在渲染…';
     try {
       const result = await Motion.record(state.profile);
       triggerBlobDownload(result.blob, null, motionFileName(state.profile, result.extension));
       const sizeMb = (result.size / 1048576).toFixed(1);
-      showToast(`动态贺卡已保存（${result.extension.toUpperCase()} · ${sizeMb} MB）`, 3600);
-      announce('动态贺卡已保存。');
+      showToast(`高清动态贺卡已保存 · ${result.width}×${result.height} · ${sizeMb} MB`, 3600);
+      announce(`高清动态贺卡已保存，${result.width} 乘 ${result.height} 像素。`);
     } catch (error) {
       if (error && error.name === 'AbortError') showToast('已取消动态贺卡', 1800);
       else { console.warn('Motion card export failed', error); showToast(error && error.code === 'UNSUPPORTED' ? '当前浏览器暂不支持动态贺卡' : '动态贺卡生成失败，请重试或保存静态分享图', 3400); }
@@ -811,6 +820,7 @@
     if (!tap || tap.id !== e.pointerId || tap.runId !== state.runId || state.mode !== 'finale' || !state.profile) return;
     if (Math.hypot(e.clientX - tap.x, e.clientY - tap.y) > 10) return;
     scene.triggerWish(tap.x, tap.y, state.profile.answers[0].accent, state.profile.answers[0].glow);
+    if (state.use3D && ThreeTree && typeof ThreeTree.triggerWish === 'function') ThreeTree.triggerWish();
     if (Music) Music.sfxWish();
   }, { passive: true });
   window.addEventListener('pointercancel', () => { state.wishTap = null; }, { passive: true });

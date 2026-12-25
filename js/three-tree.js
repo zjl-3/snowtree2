@@ -13,6 +13,7 @@
   }
 
   const G = window.SnowThreeGenerators;
+  const Charms = window.SnowCharms;
   const TAU = Math.PI * 2;
   const clamp = G.clamp, lerp = G.lerp, smooth = G.smooth;
   const V3 = (x, y, z) => new T.Vector3(x || 0, y || 0, z || 0);
@@ -66,6 +67,11 @@
       this.pointers = new Map(); this.dragPointer = null; this.pinchDistance = 0;
       this.focusBoost = 0;
       this.recording = false; this.recordingState = null; this.recordingLayout = null; this.recordWish = 0;
+      this.wishPulse = 0;
+      this.onAnswerPick = null;
+      this._answerRay = new T.Raycaster();
+      this._tapDown = null;
+      this._answerNdc = new T.Vector2();
       this._frame = this._frame.bind(this);
       this._bindControls();
       window.addEventListener('resize', () => this.resize());
@@ -139,7 +145,7 @@
       this.renderer.autoClear = false;
       if ('outputColorSpace' in this.renderer) this.renderer.outputColorSpace = T.SRGBColorSpace;
       this.renderer.toneMapping = T.ACESFilmicToneMapping;
-      this.renderer.toneMappingExposure = 1.20;
+      this.renderer.toneMappingExposure = 1.02;
       this.dpr = this._tierDpr();
       this.renderer.setPixelRatio(this.dpr);
       this.scene = new T.Scene();
@@ -192,19 +198,19 @@
 
     _buildLights(root, profile, shape) {
       const pal = shape.palette;
-      const hemi = new T.HemisphereLight(decodeColor('#e5f6ff'), decodeColor(pal.mid[0]), 1.95);
+      const hemi = new T.HemisphereLight(decodeColor('#e5f6ff'), decodeColor(pal.mid[0]), 1.62);
       root.add(hemi);
-      const key = new T.DirectionalLight(decodeColor('#fff8e9'), 3.25);
+      const key = new T.DirectionalLight(decodeColor('#fff8e9'), 2.72);
       key.position.set(-4.2, 8.2, 6.4); root.add(key);
-      const cool = new T.DirectionalLight(decodeColor(pal.light[1]), 1.65);
+      const cool = new T.DirectionalLight(decodeColor(pal.light[1]), 1.25);
       cool.position.set(5.5, 3.6, 3.2); root.add(cool);
-      const rimA = new T.PointLight(decodeColor(pal.aura[0]), 42, 20, 2.0);
+      const rimA = new T.PointLight(decodeColor(pal.aura[0]), 32, 20, 2.0);
       rimA.position.set(-4.0, 3.0, -3.8); root.add(rimA);
-      const rimB = new T.PointLight(decodeColor(pal.accents[1] || pal.aura[2]), 34, 18, 2.0);
+      const rimB = new T.PointLight(decodeColor(pal.accents[1] || pal.aura[2]), 26, 18, 2.0);
       rimB.position.set(3.8, 4.5, -3.0); root.add(rimB);
-      const fill = new T.PointLight(decodeColor(pal.accents[0]), 34, 14, 2.0);
+      const fill = new T.PointLight(decodeColor(pal.accents[0]), 25, 14, 2.0);
       fill.position.set(1.6, 2.4, 4.6); root.add(fill);
-      this.refs.lights.push({ node: rimA, base: 42, phase: 1.2 }, { node: rimB, base: 34, phase: 2.7 }, { node: fill, base: 34, phase: 4.1 });
+      this.refs.lights.push({ node: rimA, base: 32, phase: 1.2 }, { node: rimB, base: 26, phase: 2.7 }, { node: fill, base: 25, phase: 4.1 });
     }
 
     _taperedTube(points, radiusAt, tubular, radial) {
@@ -323,11 +329,14 @@
     _buildFoliage(profile, shape, sprigs) {
       const pal = shape.palette;
       const geo = this._makeSprigGeometry();
-      const metal = shape.vibe === 'galaxy' ? 0.34 : shape.vibe === 'quirky' ? 0.20 : 0.10;
-      const rough = shape.vibe === 'galaxy' ? 0.40 : shape.vibe === 'dreamy' ? 0.52 : 0.68;
+      const glassy = shape.vibe === 'dreamy';
+      const metal = shape.vibe === 'galaxy' ? 0.34 : shape.vibe === 'quirky' ? 0.20 : glassy ? 0.30 : shape.vibe === 'festive' ? 0.14 : shape.vibe === 'wonder' ? 0.20 : 0.10;
+      const rough = shape.vibe === 'galaxy' ? 0.40 : glassy ? 0.22 : shape.vibe === 'festive' ? 0.60 : 0.68;
       const mat = new T.MeshStandardMaterial({
         color: 0xffffff, vertexColors: true, side: T.DoubleSide, roughness: rough, metalness: metal,
-        emissive: decodeColor(pal.mid[1]), emissiveIntensity: shape.vibe === 'galaxy' ? 0.42 : shape.vibe === 'quirky' ? 0.28 : 0.20
+        emissive: decodeColor(glassy ? pal.accents[1] : pal.mid[1]),
+        emissiveIntensity: shape.vibe === 'galaxy' ? 0.34 : shape.vibe === 'quirky' ? 0.22 : glassy ? 0.24 : shape.vibe === 'wonder' ? 0.14 : 0.18,
+        transparent: glassy, opacity: glassy ? 0.92 : 1, depthWrite: true
       });
       const mesh = new T.InstancedMesh(geo, mat, sprigs.length);
       mesh.instanceMatrix.setUsage(T.DynamicDrawUsage); mesh.frustumCulled = false;
@@ -362,16 +371,16 @@
     _buildRibbons(profile, shape, lighting) {
       const pal = shape.palette;
       const items = [];
-      const matProps = { roughness: 0.30, metalness: shape.vibe === 'festive' ? 0.46 : 0.30, emissiveIntensity: shape.vibe === 'festive' ? 0.30 : 0.55 };
+      const matProps = { roughness: 0.32, metalness: shape.vibe === 'festive' ? 0.40 : 0.28, emissiveIntensity: shape.vibe === 'festive' ? 0.20 : 0.24 };
       lighting.ribbons.forEach((rib, idx) => {
         const curve = new T.CatmullRomCurve3(rib.points, false, 'catmullrom', 0.5);
         const tubular = this.tier === 'low' ? 110 : 170;
-        const radius = shape.vibe === 'festive' ? 0.050 : shape.vibe === 'galaxy' ? 0.018 : shape.vibe === 'quirky' ? 0.043 : shape.vibe === 'dreamy' ? 0.024 : 0.040;
+        const radius = shape.vibe === 'festive' ? 0.034 : shape.vibe === 'galaxy' ? 0.011 : shape.vibe === 'quirky' ? 0.026 : shape.vibe === 'dreamy' ? 0.019 : 0.027;
         const geo = new T.TubeGeometry(curve, tubular, radius, 5, false);
         const c = decodeColor(shape.vibe === 'festive' ? (idx % 2 === 0 ? pal.accents[0] : pal.accents[1]) : rib.color);
         const mat = shape.vibe === 'galaxy'
-          ? new T.MeshBasicMaterial({ color: c, transparent: true, opacity: 0.82, blending: T.AdditiveBlending, depthWrite: false })
-          : new T.MeshStandardMaterial({ color: c, emissive: c.clone().multiplyScalar(0.72), emissiveIntensity: matProps.emissiveIntensity, roughness: matProps.roughness, metalness: matProps.metalness, transparent: shape.vibe === 'wonder', opacity: shape.vibe === 'wonder' ? 0.82 : 1 });
+          ? new T.MeshBasicMaterial({ color: c, transparent: true, opacity: 0.58, blending: T.AdditiveBlending, depthWrite: false })
+          : new T.MeshStandardMaterial({ color: c, emissive: c.clone().multiplyScalar(0.72), emissiveIntensity: matProps.emissiveIntensity, roughness: matProps.roughness, metalness: matProps.metalness, transparent: shape.vibe === 'wonder', opacity: shape.vibe === 'wonder' ? 0.66 : 1 });
         const mesh = new T.Mesh(geo, mat);
         const total = geo.index ? geo.index.count : geo.attributes.position.count;
         geo.setDrawRange(0, 0);
@@ -427,6 +436,34 @@
       return group;
     }
 
+    _makeAnswerCharm(rec, scaleBoost) {
+      const boost = scaleBoost == null ? 1 : scaleBoost;
+      let group = null;
+      if (Charms && Charms.has(rec.id)) {
+        const r = rec.radius * boost;
+        const charm = Charms.create(rec.id, { accent: rec.color, glow: rec.glow || rec.color });
+        if (charm) {
+          group = new T.Group();
+          charm.scale.setScalar(r * 1.34);
+          charm.position.z = r * 0.045;
+          group.add(charm);
+          const halo = new T.Sprite(new T.SpriteMaterial({
+            map: this.glowTexture, color: decodeColor(rec.glow || rec.color), transparent: true,
+            opacity: 0.26, blending: T.AdditiveBlending, depthWrite: false
+          }));
+          halo.scale.setScalar(r * 3.45);
+          halo.position.z = -r * 0.20;
+          group.add(halo);
+          group.userData.charm = charm;
+          group.userData.halo = halo;
+          group.userData.rec = rec;
+        }
+      }
+      if (!group) group = this._makeMedallion(rec, boost);
+      group.userData.baseScale = 1;
+      return group;
+    }
+
     _buildOrnaments(profile, shape, ornamentData) {
       const pal = shape.palette;
       const round = ornamentData.ornaments.filter(o => o.type === 'bauble' && o.kind === 'round');
@@ -455,9 +492,11 @@
       makeGroup('round', round); makeGroup('drop', drop); makeGroup('facet', facet); makeGroup('ring', ring);
       this.refs.baubleGroups = groups;
 
-      const medallions = [];
-      ornamentData.ornaments.filter(o => o.type === 'medallion').forEach(rec => {
-        const group = this._makeMedallion(rec, 1);
+      // V3: no more identical round medallions. Each answer becomes its own little 3D charm;
+      // the first answer (the wish) becomes smaller charms plus the bespoke crown ornament.
+      const answerCharms = [];
+      const addAnswerCharm = rec => {
+        const group = this._makeAnswerCharm(rec, rec.type === 'star' ? 1.34 : 1);
         group.position.copy(rec.pos); group.scale.setScalar(0.001);
         group.userData.basePos = rec.pos.clone();
         group.userData.baseQuat = new T.Quaternion().setFromUnitVectors(V3(0, 0, 1), rec.normal);
@@ -465,33 +504,18 @@
         group.userData.flyFrom = shape.centerAt(Math.max(0.12, rec.pos.y / shape.height * 0.62));
         group.userData.baseRoll = (rec.seed - 0.5) * 0.30;
         group.userData.baseScale = 1;
-        this.treePivot.add(group); medallions.push(group);
-      });
-      this.refs.medallions = medallions;
-
-      const stars = [];
-      ornamentData.ornaments.filter(o => o.type === 'star').forEach(rec => {
-        const group = new T.Group();
-        const shape2 = new T.Shape();
-        const spikes = 5, outer = rec.radius * 1.35, inner = rec.radius * 0.52;
-        for (let i = 0; i < spikes * 2; i++) { const a = -Math.PI / 2 + i * Math.PI / spikes, rr = i % 2 ? inner : outer; const x = Math.cos(a) * rr, y = Math.sin(a) * rr; if (i === 0) shape2.moveTo(x, y); else shape2.lineTo(x, y); }
-        shape2.closePath();
-        const geo = new T.ExtrudeGeometry(shape2, { depth: rec.radius * 0.28, bevelEnabled: true, bevelSize: rec.radius * 0.09, bevelThickness: rec.radius * 0.08, bevelSegments: 1, curveSegments: 1 }); geo.center();
-        const col = decodeColor(rec.color);
-        const star = new T.Mesh(geo, new T.MeshStandardMaterial({ color: col, emissive: col, emissiveIntensity: 1.25, roughness: 0.18, metalness: 0.62 }));
-        const halo = new T.Sprite(new T.SpriteMaterial({ map: this.glowTexture, color: col, transparent: true, opacity: 0.58, blending: T.AdditiveBlending, depthWrite: false })); halo.scale.setScalar(rec.radius * 5.8);
-        group.add(star, halo); group.position.copy(rec.pos); group.scale.setScalar(0.001);
-        group.userData.rec = rec; group.userData.flyFrom = shape.centerAt(Math.max(0.12, rec.pos.y / shape.height * 0.64));
-        group.userData.basePos = rec.pos.clone(); group.userData.baseScale = 1;
-        this.treePivot.add(group); stars.push(group);
-      });
-      this.refs.wishStars = stars;
+        this.treePivot.add(group); answerCharms.push(group);
+        return group;
+      };
+      ornamentData.ornaments.filter(o => o.type === 'medallion').forEach(addAnswerCharm);
+      ornamentData.ornaments.filter(o => o.type === 'star').forEach(addAnswerCharm);
+      this.refs.answerCharms = answerCharms;
     }
 
     _buildSeals(profile, shape, seals) {
       this.orbitGroup = new T.Group(); this.worldGroup.add(this.orbitGroup);
       const groups = seals.map(rec => {
-        const group = this._makeMedallion(rec, 1.15);
+        const group = this._makeAnswerCharm(rec, 0.84);
         group.scale.setScalar(0.001);
         group.userData.rec = rec; group.userData.baseScale = 1;
         group.userData.from = shape.centerAt(0.24 + rec.answerIndex * 0.04);
@@ -502,17 +526,18 @@
 
     _buildPoints(shape, lighting, atmosphere) {
       const makeMat = () => new T.ShaderMaterial({
-        uniforms: { uTime: { value: 0 }, uPixelRatio: { value: this.dpr }, uReveal: { value: 0 } },
+        uniforms: { uTime: { value: 0 }, uPixelRatio: { value: this.dpr }, uReveal: { value: 0 }, uBoost: { value: 0 } },
         vertexShader: `
           attribute vec3 aColor; attribute float aPhase; attribute float aSize; attribute float aOrder;
-          uniform float uTime; uniform float uPixelRatio; uniform float uReveal;
+          uniform float uTime; uniform float uPixelRatio; uniform float uReveal; uniform float uBoost;
           varying vec3 vColor; varying float vAlpha;
           void main(){
             vec4 mv = modelViewMatrix * vec4(position, 1.0);
             float grow = smoothstep(aOrder - 0.075, aOrder + 0.045, uReveal * 1.16);
             float tw = 0.56 + 0.44 * pow(0.5 + 0.5 * sin(uTime * (1.35 + mod(aPhase, 1.15)) + aPhase), 2.2);
-            vColor = aColor; vAlpha = grow * tw;
-            gl_PointSize = aSize * uPixelRatio * (250.0 / max(1.0, -mv.z)) * (0.72 + 0.28 * tw) * grow;
+            float shimmer = 0.60 + 0.40 * sin(aPhase * 2.1 + uTime * 2.3);
+            vColor = aColor; vAlpha = grow * tw * (1.0 + uBoost * (0.24 + 0.24 * shimmer));
+            gl_PointSize = aSize * uPixelRatio * (250.0 / max(1.0, -mv.z)) * (0.72 + 0.28 * tw) * grow * (1.0 + uBoost * (0.30 + 0.38 * shimmer));
             gl_Position = projectionMatrix * mv;
           }`,
         fragmentShader: `
@@ -561,6 +586,28 @@
     }
 
     _buildTopper(profile, shape) {
+      const wish = profile.answers[0];
+      if (!Charms || !Charms.hasTopper(shape.vibe)) return this._buildTopperLegacy(profile, shape);
+      const glow = decodeColor(wish.glow || wish.accent);
+      const group = new T.Group();
+      const top = shape.centerAt(1); top.y += 0.23 + shape.radius * 0.045;
+      group.position.copy(top);
+      const spin = new T.Group(); group.add(spin);
+      const art = Charms.createTopper(shape.vibe, {
+        accent: wish.accent, glow: wish.glow || wish.accent, palette: shape.palette
+      });
+      // V3 keeps the crown tied to the fifth answer's art direction; the first answer supplies its jewel.
+      art.scale.setScalar(0.94);
+      spin.add(art);
+      const halo = new T.Sprite(new T.SpriteMaterial({ map: this.glowTexture, color: glow, transparent: true, opacity: 0.38, blending: T.AdditiveBlending, depthWrite: false }));
+      halo.scale.setScalar(2.35);
+      group.add(halo);
+      const point = new T.PointLight(glow, 25, 8, 2.0); point.position.set(0, 0.08, 0.45); group.add(point);
+      group.scale.setScalar(0.001); this.treePivot.add(group);
+      this.refs.topper = { group, spin, halo, point, basePos: top.clone(), art };
+    }
+
+    _buildTopperLegacy(profile, shape) {
       const pal = shape.palette, wish = profile.answers[0];
       const accent = decodeColor(wish.accent), glow = decodeColor(wish.glow);
       const group = new T.Group();
@@ -610,6 +657,62 @@
       this.refs.topper = { group, spin, halo, point, basePos: top.clone() };
     }
 
+    _buildHeroCompanion(profile, shape) {
+      if (!Charms || !Charms.has('fish') || profile.companionId !== 'fish') return;
+      const answer = profile.answers[2];
+      const group = new T.Group();
+      const charm = Charms.create('fish', { accent: answer.accent, glow: answer.glow || answer.accent });
+      const unit = shape.height * (shape.vibe === 'quirky' ? 0.071 : 0.062);
+      charm.scale.setScalar(unit);
+      group.add(charm);
+      const halo = new T.Sprite(new T.SpriteMaterial({
+        map: this.glowTexture, color: decodeColor(answer.glow || answer.accent), transparent: true,
+        opacity: 0.20, blending: T.AdditiveBlending, depthWrite: false
+      }));
+      halo.scale.setScalar(unit * 3.15); halo.position.z = -unit * 0.42; group.add(halo);
+      // The lead flying fish is deliberately outside the silhouette — the tree name should be
+      // readable from the art alone, even before reading the title.
+      const t = shape.vibe === 'quirky' ? 0.735 : 0.76;
+      const center = shape.centerAt(t);
+      const rr = shape.radiusAt(t, 0.12);
+      const anchor = V3(center.x + rr * 1.10 + shape.radius * 0.12, center.y + shape.height * 0.018, center.z + shape.radius * 0.34 + 0.16);
+      group.position.copy(anchor);
+      const rec = {
+        type: 'hero', group: 'companion', id: 'fish', answerIndex: 2, color: answer.accent,
+        glow: answer.glow || answer.accent, radius: unit, phase: 0.7, seed: 0.52,
+        normal: V3(0.22, 0.12, 0.96).normalize(), start: 0, dur: 1
+      };
+      group.userData.rec = rec;
+      group.userData.basePos = anchor.clone();
+      group.userData.excite = 0;
+      group.scale.setScalar(0.001);
+      this.treePivot.add(group);
+      this.refs.heroCompanion = { group, charm, halo, anchor, phase: 0.7, unit, rec };
+    }
+
+    _poseHero(time, g) {
+      const hero = this.refs && this.refs.heroCompanion;
+      if (!hero) return;
+      const p = clamp((g - 0.53) / 0.22, 0, 1);
+      if (p <= 0) { hero.group.scale.setScalar(0.001); return; }
+      const pop = Math.min(1.08, easeOutBack(p));
+      const excite = Math.min(1, hero.group.userData.excite || 0);
+      const a = hero.anchor, phase = hero.phase;
+      hero.group.position.set(
+        a.x + Math.sin(time * 0.52 + phase) * 0.17 + Math.sin(time * 0.23) * 0.05,
+        a.y + Math.sin(time * 1.15 + 0.4) * 0.085,
+        a.z + Math.sin(time * 0.66 + phase) * 0.14
+      );
+      hero.group.rotation.set(
+        0.035 * Math.sin(time * 0.55 + 0.3),
+        -0.16 + Math.sin(time * 0.41 + phase) * 0.16,
+        Math.sin(time * 1.05 + phase) * 0.075 + (this.recording ? this.recordWish * 0.16 : (this.wishPulse || 0) * 0.18)
+      );
+      hero.group.scale.setScalar(Math.max(0.001, pop * (1 + excite * 0.13)));
+      hero.halo.material.opacity = 0.17 + Math.sin(time * 1.2 + phase) * 0.025 + excite * 0.2 + (this.recording ? this.recordWish * 0.10 : 0);
+      if (hero.charm.userData.tick) hero.charm.userData.tick(time + phase, excite + (this.recording ? this.recordWish * 0.4 : 0));
+    }
+
     _buildGround(profile, shape) {
       const pal = shape.palette;
       const haloMat = new T.MeshBasicMaterial({ map: this.glowTexture, color: decodeColor(pal.light[0]), transparent: true, opacity: 0.62, blending: T.AdditiveBlending, depthWrite: false });
@@ -625,7 +728,7 @@
       const count = shape.vibe === 'quirky' ? 18 : 12;
       const items = [];
       for (let i = 0; i < count; i++) {
-        const mat = new T.MeshStandardMaterial({ color: decodeColor(shape.palette.accents[i % shape.palette.accents.length]), emissive: decodeColor(shape.palette.accents[i % shape.palette.accents.length]), emissiveIntensity: 0.70, roughness: 0.24, metalness: 0.55 });
+        const mat = new T.MeshStandardMaterial({ color: decodeColor(shape.palette.accents[i % shape.palette.accents.length]), emissive: decodeColor(shape.palette.accents[i % shape.palette.accents.length]), emissiveIntensity: 0.40, roughness: 0.28, metalness: 0.52 });
         const type = i % 4;
         const geo = type === 0 ? new T.BoxGeometry(0.13, 0.13, 0.13) : type === 1 ? new T.TetrahedronGeometry(0.14) : type === 2 ? new T.TorusGeometry(0.12, 0.027, 6, 14) : new T.OctahedronGeometry(0.12);
         const mesh = new T.Mesh(geo, mat); const a = rng() * TAU, r = shape.radius * (1.25 + rng() * 0.55), y = shape.height * (0.18 + rng() * 0.76);
@@ -659,10 +762,14 @@
       this._buildRibbons(profile, shape, lighting);
       this._buildOrnaments(profile, shape, ornaments);
       this._buildSeals(profile, shape, ornaments.seals);
+      this._buildHeroCompanion(profile, shape);
       this._buildPoints(shape, lighting, atmosphere);
       this._buildRings(shape, atmosphere);
       this._buildFloaters(profile, shape);
       this._buildTopper(profile, shape);
+      this.refs.pickables = (this.refs.answerCharms || []).concat(this.refs.seals || []);
+      if (this.refs.heroCompanion) this.refs.pickables.push(this.refs.heroCompanion.group);
+      this.refs.pickables.forEach(group => { group.userData.pickRoot = true; });
       this._applyGrowthImmediate(0);
     }
 
@@ -688,6 +795,7 @@
       this.mode = this.growing ? 'grow' : 'final';
       this.visible = true; this.markActive(true);
       this.yaw = -0.68; this.targetYaw = -0.30; this.pitch = 0.04; this.targetPitch = 0.05; this.zoom = 1; this.targetZoom = 1; this.lastInteraction = 0;
+      this.wishPulse = 0; this._tapDown = null;
       this.growthTime = this.growing ? 0 : duration;
       this.canvas.style.opacity = this.growing ? '0' : '1';
       this.canvas.style.pointerEvents = 'none';
@@ -720,6 +828,7 @@
       this.visible = false; this.growing = false; this.interactive = false; this.mode = 'hidden';
       this.canvas.style.opacity = '0'; this.canvas.style.pointerEvents = 'none'; this.canvas.classList.remove('is-interactive', 'is-dragging');
       this.pointers.clear(); this.dragPointer = null;
+      this._tapDown = null; this.wishPulse = 0;
     }
 
     clear() {
@@ -806,24 +915,21 @@
         group.mesh.instanceMatrix.needsUpdate = true;
       });
 
-      refs.medallions.forEach(group => {
+      refs.answerCharms.forEach(group => {
         const u = group.userData, rec = u.rec, p = clamp((g - rec.start) / rec.dur, 0, 1);
         if (p <= 0) { group.scale.setScalar(0.001); group.position.copy(u.flyFrom); return; }
         const e = easeOutCubic(p), pop = Math.min(1.18, easeOutBack(p));
+        const excite = Math.min(1, u.excite || 0);
         const orbit = V3(Math.cos(rec.seed * TAU + (1 - e) * 2.2), 0.22, Math.sin(rec.seed * TAU + (1 - e) * 2.2)).multiplyScalar((1 - e) * 0.75);
         group.position.copy(u.flyFrom).lerp(u.basePos, e).add(orbit);
         group.position.y += Math.sin(time * 1.15 + rec.phase) * 0.027 * e;
-        q.copy(u.baseQuat); q.multiply(new T.Quaternion().setFromAxisAngle(V3(0, 0, 1), u.baseRoll + Math.sin(time * 0.85 + rec.phase) * 0.07 + (1 - e) * TAU * 0.34));
-        group.quaternion.copy(q); group.scale.setScalar(Math.max(0.001, pop));
-      });
-
-      refs.wishStars.forEach(group => {
-        const u = group.userData, rec = u.rec, p = clamp((g - rec.start) / rec.dur, 0, 1);
-        if (p <= 0) { group.scale.setScalar(0.001); return; }
-        const e = easeOutCubic(p), pop = easeOutBack(p);
-        group.position.copy(u.flyFrom).lerp(u.basePos, e); group.position.y += Math.sin(time * 1.4 + rec.phase) * 0.025;
-        group.rotation.y = time * 0.46 + rec.phase; group.rotation.z = Math.sin(time * 0.8 + rec.phase) * 0.12;
-        group.scale.setScalar(Math.max(0.001, pop));
+        if (excite > 0 && rec.normal) group.position.addScaledVector(rec.normal, Math.sin(excite * Math.PI) * 0.12);
+        q.copy(u.baseQuat);
+        q.multiply(new T.Quaternion().setFromAxisAngle(V3(0, 0, 1), u.baseRoll + Math.sin(time * 0.85 + rec.phase) * 0.07 + (1 - e) * TAU * 0.34 + excite * 0.10 * Math.sin(time * 12 + rec.phase)));
+        group.quaternion.copy(q);
+        group.scale.setScalar(Math.max(0.001, pop * (1 + excite * 0.16)));
+        if (u.charm && u.charm.userData.tick && p > 0) u.charm.userData.tick(time + rec.phase * 0.13, excite);
+        if (u.halo) u.halo.material.opacity = 0.24 + Math.sin(time * 1.3 + rec.phase) * 0.035 + excite * 0.20;
       });
 
       // The five answer seals orbit around the finished tree as persistent memories of the choices.
@@ -831,11 +937,15 @@
         const u = group.userData, rec = u.rec, p = clamp((g - rec.start) / rec.dur, 0, 1);
         if (p <= 0) { group.scale.setScalar(0.001); return; }
         const e = easeOutCubic(p), pop = Math.min(1.12, easeOutBack(p));
+        const excite = Math.min(1, u.excite || 0);
         const angle = rec.orbitAngle + time * (0.18 + i * 0.018) * (i % 2 ? 1 : 0.84);
         const target = V3(Math.cos(angle) * rec.orbitRadius, rec.orbitY + Math.sin(time * 1.08 + rec.phase) * 0.075, Math.sin(angle) * rec.orbitRadius);
         group.position.copy(u.from).lerp(target, e);
-        group.scale.setScalar(Math.max(0.001, pop));
+        group.scale.setScalar(Math.max(0.001, pop * (1 + excite * 0.16)));
+        if (u.charm && u.charm.userData.tick && p > 0) u.charm.userData.tick(time + rec.phase * 0.13 + i * 0.8, excite);
+        if (u.halo) u.halo.material.opacity = 0.23 + Math.sin(time * 1.3 + rec.phase) * 0.035 + excite * 0.20;
       });
+      this._poseHero(time, g);
 
       // Lights and dust share a GPU shader driven by growth and clock uniforms.
       const lightReveal = clamp((g - 0.64) / 0.24, 0, 1);
@@ -845,6 +955,9 @@
       refs.dustPoints.material.uniforms.uReveal.value = clamp((g - 0.62) / 0.30, 0, 1);
       refs.dustPoints.material.uniforms.uTime.value = time;
       refs.dustPoints.material.uniforms.uPixelRatio.value = this.dpr;
+      const wishBoost = this.recording ? this.recordWish : (this.wishPulse || 0);
+      refs.lightPoints.material.uniforms.uBoost.value = wishBoost;
+      refs.dustPoints.material.uniforms.uBoost.value = wishBoost * 0.55;
 
       refs.orbitRings.forEach((ring, i) => {
         const p = easeOutCubic(clamp((g - ring.data.start) / 0.17, 0, 1));
@@ -864,17 +977,18 @@
       if (top) {
         const e = easeOutBack(topP), pulse = 1 + Math.sin(time * 2.2) * 0.035;
         top.group.position.copy(top.basePos); top.group.position.y += Math.sin(time * 1.15) * 0.035 * topP;
-        const wishBoost = this.recording ? 1 + this.recordWish * 0.26 : 1;
-        top.group.scale.setScalar(Math.max(0.001, e * pulse * wishBoost)); top.spin.rotation.y = time * 0.36 + Math.sin(time * 0.52) * 0.16;
-        top.halo.material.opacity = Math.min(1, (0.50 + 0.16 * Math.sin(time * 1.8) + (this.recording ? this.recordWish * 0.30 : 0)) * topP);
-        top.point.intensity = 28 * topP * (0.84 + 0.16 * Math.sin(time * 1.8)) * (this.recording ? 1 + this.recordWish * 1.3 : 1);
+        const wishScale = 1 + wishBoost * 0.24;
+        top.group.scale.setScalar(Math.max(0.001, e * pulse * wishScale)); top.spin.rotation.y = time * 0.36 + Math.sin(time * 0.52) * 0.16;
+        top.halo.material.opacity = Math.min(1, (0.42 + 0.12 * Math.sin(time * 1.8) + wishBoost * 0.25) * topP);
+        top.point.intensity = 28 * topP * (0.84 + 0.16 * Math.sin(time * 1.8)) * (1 + wishBoost * 1.1);
+        if (top.art && top.art.userData.tick) top.art.userData.tick(time, Math.min(1, wishBoost));
       }
 
       if (refs.ground) {
         const gp = easeOutCubic(clamp(g / 0.22, 0, 1));
         refs.ground.halo.material.opacity = 0.60 * gp; refs.ground.ring.material.opacity = 0.26 * gp; refs.ground.ring.rotation.z = time * 0.045;
       }
-      refs.lights.forEach(l => { l.node.intensity = l.base * (0.54 + 0.46 * easeOutCubic(clamp((g - 0.16) / 0.72, 0, 1))) * (0.94 + 0.06 * Math.sin(time * 0.75 + l.phase)); });
+      refs.lights.forEach(l => { l.node.intensity = l.base * (0.54 + 0.46 * easeOutCubic(clamp((g - 0.16) / 0.72, 0, 1))) * (0.94 + 0.06 * Math.sin(time * 0.75 + l.phase)) * (1 + wishBoost * 0.42); });
 
       // Camera pulls back as the tree grows, then hands control to the viewer.
       const cameraGrow = easeInOut(clamp((g - 0.04) / 0.84, 0, 1));
@@ -956,10 +1070,11 @@
       this.recordingState = {
         width: this.width, height: this.height, dpr: this.dpr, layoutFn: this.layoutFn,
         yaw: this.yaw, targetYaw: this.targetYaw, pitch: this.pitch, targetPitch: this.targetPitch,
-        zoom: this.zoom, targetZoom: this.targetZoom, interactive: this.interactive, elapsed: this.elapsed,
+        zoom: this.zoom, targetZoom: this.targetZoom, interactive: this.interactive, elapsed: this.elapsed, wishPulse: this.wishPulse,
         canvasOpacity: this.canvas.style.opacity, canvasPointer: this.canvas.style.pointerEvents
       };
       this.recording = true; this.recordingLayout = { x: layout.x, y: layout.y, w: layout.w, h: layout.h };
+      this.wishPulse = 0;
       this.dpr = 1; this.width = width; this.height = height;
       this.renderer.setPixelRatio(1); this.renderer.setSize(width, height, false);
       this.interactive = false; this.canvas.style.pointerEvents = 'none'; this.canvas.classList.remove('is-interactive', 'is-dragging');
@@ -999,13 +1114,43 @@
         this.width = st.width; this.height = st.height; this.dpr = st.dpr; this.layoutFn = st.layoutFn;
         this.renderer.setPixelRatio(st.dpr); this.renderer.setSize(st.width, st.height, false);
         this.yaw = st.yaw; this.targetYaw = st.targetYaw; this.pitch = st.pitch; this.targetPitch = st.targetPitch;
-        this.zoom = st.zoom; this.targetZoom = st.targetZoom; this.elapsed = st.elapsed; this.mode = 'final';
+        this.zoom = st.zoom; this.targetZoom = st.targetZoom; this.elapsed = st.elapsed; this.mode = 'final'; this.wishPulse = st.wishPulse || 0;
         this.canvas.style.opacity = st.canvasOpacity || '1';
         this.setInteractive(st.interactive);
         if (this.refs && this.refs.lightPoints) { this.refs.lightPoints.material.uniforms.uPixelRatio.value = this.dpr; this.refs.dustPoints.material.uniforms.uPixelRatio.value = this.dpr; }
         this._applyGrowth(1, this.elapsed, true);
         this._render(this.elapsed, true);
       }
+    }
+
+    _answerAt(clientX, clientY) {
+      if (!this.refs || !this.refs.pickables || !this.camera) return null;
+      const rect = this.canvas.getBoundingClientRect();
+      if (!rect.width || !rect.height) return null;
+      this._answerNdc.set(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1);
+      this._answerRay.setFromCamera(this._answerNdc, this.camera);
+      const hits = this._answerRay.intersectObjects(this.refs.pickables, true);
+      for (const hit of hits) {
+        if (hit.object.isSprite) continue;
+        let node = hit.object;
+        while (node && !node.userData.pickRoot) node = node.parent;
+        if (node && node.userData.rec && node.scale.x > 0.05) return node;
+      }
+      return null;
+    }
+
+    _pickAnswerAt(clientX, clientY) {
+      const root = this._answerAt(clientX, clientY);
+      if (!root) return false;
+      root.userData.excite = 1;
+      this.triggerWish();
+      try { if (this.onAnswerPick) this.onAnswerPick(root.userData.rec); } catch (_) {}
+      return true;
+    }
+
+    triggerWish() {
+      this.wishPulse = Math.max(this.wishPulse || 0, 1);
+      return this.wishPulse;
     }
 
     _bindControls() {
@@ -1017,6 +1162,8 @@
         this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
         this.dragPointer = e.pointerId; this.lastInteraction = performance.now();
         c.classList.add('is-dragging');
+        if (this.pointers.size === 1) this._tapDown = { id: e.pointerId, x: e.clientX, y: e.clientY, time: performance.now() };
+        else this._tapDown = null;
         if (this.pointers.size === 2) { const p = Array.from(this.pointers.values()); this.pinchDistance = Math.hypot(p[0].x - p[1].x, p[0].y - p[1].y); }
       });
       c.addEventListener('pointermove', e => {
@@ -1024,6 +1171,7 @@
         const prev = this.pointers.get(e.pointerId);
         const dx = e.clientX - prev.x, dy = e.clientY - prev.y;
         prev.x = e.clientX; prev.y = e.clientY; this.lastInteraction = performance.now();
+        if (this._tapDown && (this.pointers.size > 1 || Math.hypot(e.clientX - this._tapDown.x, e.clientY - this._tapDown.y) > 6)) this._tapDown = null;
         if (this.pointers.size === 1) {
           this.targetYaw += dx * 0.0062;
           this.targetPitch = clamp(this.targetPitch - dy * 0.0023, -0.13, 0.32);
@@ -1035,9 +1183,14 @@
       });
       const up = e => {
         if (!this.pointers.has(e.pointerId)) return;
+        const tap = this._tapDown && this._tapDown.id === e.pointerId ? this._tapDown : null;
+        if (tap) this._tapDown = null;
         this.pointers.delete(e.pointerId); this.lastInteraction = performance.now();
         if (!this.pointers.size) { this.dragPointer = null; c.classList.remove('is-dragging'); }
         else this.pinchDistance = 0;
+        if (tap && e.type === 'pointerup' && performance.now() - tap.time < 750 && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) <= 7) {
+          if (!this._pickAnswerAt(e.clientX, e.clientY)) this.triggerWish();
+        }
       };
       c.addEventListener('pointerup', up); c.addEventListener('pointercancel', up); c.addEventListener('lostpointercapture', up);
       c.addEventListener('wheel', e => {
@@ -1054,6 +1207,10 @@
     _frame(now) {
       const dt = Math.min(0.05, Math.max(0.001, (now - this.lastNow) / 1000));
       this.lastNow = now; this.elapsed += dt;
+      if (!this.recording) {
+        if (this.wishPulse > 0) this.wishPulse = Math.max(0, this.wishPulse - dt * 1.55);
+        if (this.refs && this.refs.pickables) this.refs.pickables.forEach(root => { if (root.userData.excite > 0) root.userData.excite = Math.max(0, root.userData.excite - dt * 1.18); });
+      }
       if (this.recording) { requestAnimationFrame(this._frame); return; }
       if (this.visible && this.renderer && this.scene) {
         const gBefore = this.growing ? clamp(this.growthTime / this.growthDuration, 0, 1) : 1;
